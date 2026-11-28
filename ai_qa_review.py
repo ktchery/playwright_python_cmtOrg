@@ -32,11 +32,14 @@ REPO = Path(__file__).resolve().parent
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # Chosen from https://openrouter.ai/api/v1/models on 2026-11-27: $0.10 per million input
-# tokens, $0.50 per million output. The whole suite is about 10k tokens, so a review
+# tokens, $0.50 per million output. The suite is about 30k input tokens, so a review
 # costs well under a cent. Pinned rather than a "~latest" alias so a run is repeatable.
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 TIMEOUT_SECONDS = 60
-MAX_OUTPUT_TOKENS = 4000
+# Reasoning is switched off. On this ~30k-token prompt the model otherwise spent every
+# output token thinking and returned no text: 4000 of 4000 on the first live run, and 8000
+# of 8000 with a 2000-token reasoning budget, which the provider did not honour.
+MAX_OUTPUT_TOKENS = 8000
 DEFAULT_OUTPUT = REPO / "ai_qa_suggestions.md"
 
 # Never send anything that might hold a credential, even if it matched the glob.
@@ -109,6 +112,8 @@ def review(key, model, sources):
                 "model": model,
                 "messages": build_messages(sources),
                 "max_tokens": MAX_OUTPUT_TOKENS,
+                # OpenRouter's unified reasoning control; ignored by models that do not reason.
+                "reasoning": {"enabled": False},
                 "temperature": 0.2,
             },
             timeout=TIMEOUT_SECONDS,

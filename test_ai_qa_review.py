@@ -116,6 +116,11 @@ def test_output_file_is_written(with_key, calls, tmp_path):
     assert ai_qa_review.DEFAULT_MODEL in text
 
 
+def test_reasoning_is_switched_off_so_tokens_go_to_the_answer(with_key, calls, tmp_path):
+    ai_qa_review.main(["--output", str(tmp_path / "s.md")])
+    assert calls["args"][0][1]["json"]["reasoning"] == {"enabled": False}
+
+
 def test_model_is_overridable(monkeypatch, with_key, calls, tmp_path):
     monkeypatch.setenv("OPENROUTER_MODEL", "some/other-model")
     ai_qa_review.main(["--output", str(tmp_path / "s.md")])
