@@ -1,0 +1,103 @@
+# GitLab CI for the thecmt.org suite. Runs alongside .github/workflows/tests.yml,
+# which it mirrors; neither replaces the other.
+#
+# Schedule and manual "Run pipeline" only. Never on push or merge request.
+#
+# The suite exercises a third-party production site belonging to a nonprofit,
+# and there is no staging environment, so the cadence is a deliberate trade
+# rather than a default - the same reasoning as tests.yml. A monthly schedule is
+# about a hundred page views a year, indistinguishable from a person browsing
+# occasionally. Per-push runs would be a visible, unexplained pattern of browser
+# sessions against a server we do not operate. Create the monthly schedule under
+# Build > Pipeline schedules; "web" is the Run pipeline button.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - when: never
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+stages:
+  - test
+  - security
+
+# Tag matches playwright==1.39.0 in requirements.txt, so the browsers baked into
+# the image are the builds that Playwright version expects.
+.playwright:
+  image: mcr.microsoft.com/playwright/python:v1.39.0-jammy
+  cache:
+    key:
+      files: [requirements.txt]
+    paths: [.cache/pip]
+  before_script:
+    - python3 -m pip install -r requirements.txt
+    - python3 -m playwright install firefox
+
+test:
+  extends: .playwright
+  stage: test
+  timeout: 20 minutes
+  variables:
+    HEADLESS: "1"
+  # submits_real_form is excluded: those tests post through the live contact
+  # form, which reaches a real inbox. security_passive has its own job.
+  script:
+    - python3 -m pytest -v -m "not submits_real_form and not security_passive" --junitxml=report.xml
+  # artifacts:when covers the whole block, so it is "always" to keep the JUnit
+  # report on green runs too. The heavy debugging files are wanted only on
+  # failure, so a passing job deletes them before upload.
+  after_script:
+    - if [ "$CI_JOB_STATUS" = "success" ]; then rm -rf trace.zip videos/ ./*.png; fi
+  artifacts:
+    when: always
+    expire_in: 14 days
+    reports:
+      junit: report.xml
+    paths:
+      - trace.zip
+      - videos/
+      - "*.png"
+
+# Advisory, proposal-only review of the test code by a low-cost LLM via OpenRouter.
+# Never touches the site and never edits a file: it writes ai_qa_suggestions.md for a
+# human to read. Needs OPENROUTER_API_KEY as a Masked + Protected CI/CD variable (so it
+# is only available on protected branches); without it the job prints "skipped: no key".
+# OPENROUTER_MODEL optionally overrides the default model in ai_qa_review.py.
+ai_qa_review:
+  stage: test
+  image: python:3.11-slim
+  timeout: 10 minutes
+  allow_failure: true
+  script:
+    - pip install --quiet requests==2.31.0
+    - python ai_qa_review.py
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - ai_qa_suggestions.md
+
+# Passive security observation: GET/HEAD only, pages the suite already visits plus
+# robots.txt and sitemap.xml, at most 30 requests 1s apart (enforced in the test module).
+# Findings go to security_report.md and never fail the pipeline. A later stage so it does
+# not load the site at the same moment as the test job; "always" so it runs even if the
+# tests fail.
+security_passive:
+  extends: .playwright
+  stage: security
+  when: always
+  timeout: 10 minutes
+  allow_failure: true
+  script:
+    - python3 -m pytest -v -m security_passive
+  # The report lists the site's weaknesses. This project is public, so keep the artifact
+  # to project members only; the job log shows test names, never findings.
+  artifacts:
+    public: false
+    when: always
+    expire_in: 14 days
+    paths:
+      - security_report.md

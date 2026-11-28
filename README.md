@@ -50,7 +50,7 @@ HEADLESS=1 pytest         # unattended (~50 s)
 HEADLESS=1 SLOW_MO=300 pytest    # headless, with pacing between actions
 
 # What CI runs: everything except the tests that post to the real contact form
-HEADLESS=1 pytest -m "not submits_real_form"    # 8 tests, ~30 s
+HEADLESS=1 pytest -m "not submits_real_form"    # 82 tests, ~50 s
 
 # Mobile: run the same suite against an emulated device
 DEVICE="iPhone 13" HEADLESS=1 pytest -m "not submits_real_form"
@@ -176,27 +176,88 @@ the API layer asserts the form block still exists and leaves the rest to the UI 
 Also skipped as unfalsifiable noise: `robots.txt` contents, the favicon, the `server` header,
 JSON payload sizes, and response-time budgets.
 
-## Continuous integration
+## CI
 
-[`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs the suite headless on
-GitHub Actions, **monthly and on manual dispatch — never on push**.
+Two CI systems run the same suite side by side, and neither replaces the other:
 
-The cadence is a deliberate trade. The target is a third-party production site belonging to
-a nonprofit, with no staging environment, so monthly works out to roughly 12 runs a year at
-8 page loads each — about a hundred page views annually, indistinguishable from someone
-browsing the site occasionally. Weekly or per-push would be a visible, unexplained pattern
-of browser sessions against a server we do not operate.
+| | GitHub Actions | GitLab CI |
+|---|---|---|
+| Config | [`.github/workflows/tests.yml`](.github/workflows/tests.yml) | [`.gitlab-ci.yml`](.gitlab-ci.yml) |
+| Triggers | monthly schedule + manual dispatch | pipeline schedule + "Run pipeline" (`schedule` / `web` only) |
+| Jobs | `test` | `test`, `ai_qa_review`, `security_passive` |
+
+### Why never on push
+
+The target is a third-party production site belonging to a nonprofit, with no staging
+environment, so the cadence is a deliberate trade. Monthly works out to roughly 12 runs a
+year at 8 page loads each, about a hundred page views annually and indistinguishable from
+someone browsing the site occasionally. Weekly or per-push would be a visible, unexplained
+pattern of browser sessions against a server we do not operate. GitLab's `workflow:rules`
+refuse every pipeline source except `schedule` and `web`, so a push or merge request starts
+nothing there either.
 
 There is a schedule at all because this suite exists to catch the site drifting out from
-under the tests, and drift is exactly what a manual run cannot find — it went unnoticed here
+under the tests, and drift is exactly what a manual run cannot find. It went unnoticed here
 for two years. Monthly is slow enough to be polite and often enough to catch it.
 
-Failures arrive by email through GitHub's own Actions notifications (Settings →
+GitHub failures arrive by email through GitHub's own Actions notifications (Settings →
 Notifications → Actions → "failed workflows only"); no mail service or secrets required.
 
-CI deselects `submits_real_form`, so it runs 58 of the 60 tests — 8 browser tests, 42 API
-tests, and 8 offline unit tests for the healing guard. On failure it uploads the trace, videos, and
-screenshots as artifacts.
+### The test job
+
+Both systems deselect `submits_real_form` (those tests post through the live contact form,
+which reaches a real inbox) and run 82 tests headless on Firefox: 8 browser tests, 42 API
+tests, 8 healing-guard unit tests, 10 MCP-server unit tests and 14 AI-review unit tests.
+GitLab runs in `mcr.microsoft.com/playwright/python:v1.39.0-jammy`, the image matching the
+pinned Playwright version, and publishes `report.xml` so results show in the merge request
+and pipeline UI. On failure both upload the trace, videos and screenshots (GitLab keeps
+them for 14 days).
+
+### `ai_qa_review`: advisory and proposal-only
+
+[`ai_qa_review.py`](ai_qa_review.py) sends the test modules, page classes and `conftest.py`
+to a low-cost model through OpenRouter (default `anthropic/claude-haiku-5.5`, under a cent
+per run) and asks for a senior QA reviewer's suggestions: missing negative tests, weak
+assertions, flaky waits, fragile selectors, untested flows. It writes them to
+`ai_qa_suggestions.md` as a job artifact.
+
+It follows the same rule as `heal_selector.py`: **the AI may suggest, never edit.** No repo
+file is ever written, and a human decides what to act on. It never blocks either: a missing
+key prints `skipped: no key`, and any API error is reported and exits 0. The job is
+`allow_failure: true` on top of that.
+
+Configure it in GitLab under Settings → CI/CD → Variables: `OPENROUTER_API_KEY` (Masked and
+Protected, so it is only exposed to protected branches) and optionally `OPENROUTER_MODEL`.
+The key is read from the environment only; it is never printed, logged or written out.
+
+### `security_passive`: observation only
+
+[`test_security_passive.py`](test_security_passive.py) records the site's security posture.
+It does not test it by attacking anything. The limits are enforced in code, and a request
+outside them raises before it is sent:
+
+- **Only GET and HEAD**, only to the five pages the suite already visits, plus `/robots.txt`,
+  `/sitemap.xml`, the plain-http home page (to see the redirect) and one TLS handshake to
+  read the certificate.
+- **One request per URL per run, at most 30 in total, at least 1 second apart.** A run
+  currently makes 9.
+- **No** fuzzing, payload injection, directory or file brute forcing, port scans, login
+  attempts, form submissions (forms are read from the DOM, never touched) or load.
+
+It checks HTTPS and HSTS, the certificate's expiry, security headers, cookie flags (names
+and flags only, never values), mixed content, forms, information exposure (version headers,
+HTML comments, console errors), third-party scripts and Subresource Integrity, and what
+robots.txt and the sitemap list. Every check records pass / finding / not applicable /
+error into `security_report.md`, with the findings ranked High / Medium / Low and marked as
+fixable in Squarespace settings or controlled by the platform. **Findings are reported,
+never asserted**, so the job never fails the pipeline.
+
+The checks are opt-in: `conftest.py` deselects them unless the `-m` expression names
+`security_passive`. A bare `pytest` and the GitHub workflow therefore never run them.
+
+```bash
+./venv/bin/pytest -m security_passive    # writes security_report.md
+```
 
 ## Artifacts
 
@@ -256,8 +317,13 @@ conftest.py                The shared Playwright instance both layers need
 heal_selector.py           Proposes replacements for selectors that stopped matching
 mcp_server/                MCP server exposing the suite to an AI agent (own venv, offline tests)
 test_heal_selector.py      Offline tests for the healing guard
-pytest.ini                 Markers (smoke, regression, api, unit, submits_real_form)
-.github/workflows/         CI: weekly + manual headless run
+ai_qa_review.py            Advisory AI review of the tests via OpenRouter (never edits files)
+test_ai_qa_review.py       Offline tests for the AI review (HTTP mocked)
+test_security_passive.py   Passive security observations, written to security_report.md
+pytest.ini                 Markers (smoke, regression, api, unit, submits_real_form,
+                           security_passive)
+.github/workflows/         GitHub Actions: monthly + manual headless run
+.gitlab-ci.yml             GitLab CI: test, ai_qa_review, security_passive (schedule/manual)
 ```
 
 ## Design notes

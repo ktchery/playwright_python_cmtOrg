@@ -33,3 +33,15 @@ assets/
 # MCP server: its own venv and the run history it records
 mcp_server/.venv/
 .mcp_runs/
+
+# CI outputs (regenerated on every run)
+report.xml
+security_report.md
+ai_qa_suggestions.md
+.cache/
+
+# Credentials: never commit (keys, tokens, secrets, env files)
+*key*.txt
+*token*.txt
+*secret*
+.env*
