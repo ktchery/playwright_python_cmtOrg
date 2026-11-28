@@ -207,6 +207,43 @@ Every run produces debugging output, all git-ignored:
   View it with `playwright show-trace trace.zip`
 - `error_*.png` — screenshot captured at the moment of any test failure
 
+## MCP server: let an AI agent drive the suite
+
+`mcp_server/server.py` exposes the suite as [Model Context Protocol](https://modelcontextprotocol.io)
+tools, so an agent such as Claude can run it, read what failed, and ask which tests are unstable.
+
+| Tool | What it does |
+|---|---|
+| `run_smoke_suite` | Runs the smoke set headless and returns a pass/fail summary with the failure messages |
+| `fetch_last_failure_trace` | Returns where the newest trace, failure screenshots and video are, and which tests failed last |
+| `query_flaky_tests` | Reports tests that both passed and failed across recorded runs, separately from tests that only ever fail, plus the documented known-flaky test |
+
+**It is deliberately narrow.** The suite runs against live production with no staging site, so:
+
+- **It cannot post to the contact form.** The marker expression (`smoke and not submits_real_form`)
+  is a constant, not a parameter. An agent cannot widen it.
+- **It cannot edit tests.** An agent allowed to rewrite a failing test can make the suite pass by
+  asserting less, which is the failure this suite was built to catch. Proposals stay with a human,
+  the same rule `heal_selector.py` follows.
+- **It rate limits itself.** A two-minute cooldown between runs, and one run at a time, so an agent
+  in a loop cannot hammer the site.
+
+`query_flaky_tests` reads a run history the server writes to `.mcp_runs/` (git-ignored), so it only
+knows about runs started through the server. The documented flaky test comes from the project notes.
+
+```bash
+# The server has its own environment so the MCP SDK cannot disturb the suite's pinned dependencies
+python3 -m venv mcp_server/.venv
+mcp_server/.venv/bin/pip install -r mcp_server/requirements.txt
+
+# Register it with Claude Code (run from the repo root)
+claude mcp add cmtorg-tests -- "$PWD/mcp_server/.venv/bin/python" "$PWD/mcp_server/server.py"
+```
+
+Then ask Claude: *"Run the smoke suite and tell me whether anything is unstable."* The helper logic
+(parsing results, the flaky rule, the cooldown, the marker constant) has 10 offline tests in
+`mcp_server/test_suite_tools.py` that run with the rest of the suite under `-m unit`.
+
 ## Project structure
 
 ```
@@ -217,6 +254,7 @@ test_script_main.py        Browser test cases and Playwright fixtures
 test_api.py                Browserless HTTP and ?format=json checks
 conftest.py                The shared Playwright instance both layers need
 heal_selector.py           Proposes replacements for selectors that stopped matching
+mcp_server/                MCP server exposing the suite to an AI agent (own venv, offline tests)
 test_heal_selector.py      Offline tests for the healing guard
 pytest.ini                 Markers (smoke, regression, api, unit, submits_real_form)
 .github/workflows/         CI: weekly + manual headless run

@@ -29,3 +29,7 @@ assets/
 
 # Private working notes
 *.local.md
+
+# MCP server: its own venv and the run history it records
+mcp_server/.venv/
+.mcp_runs/
