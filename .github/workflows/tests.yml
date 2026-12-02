@@ -22,34 +22,34 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Playwright's own image, the same one .gitlab-ci.yml uses. The tag matches
+    # playwright==1.39.0 in requirements.txt and ships Firefox with every system
+    # library it needs. Installing those onto the runner broke when ubuntu-latest
+    # moved to 26.04: Playwright 1.39 asks apt for libasound2, which that release
+    # renamed, so every run from 2026-10-01 failed before a single test ran.
+    container: mcr.microsoft.com/playwright/python:v1.39.0-jammy
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: python3 -m pip install -r requirements.txt
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
-
+      # A no-op when the image's browser already matches; kept so a version
+      # mismatch fails loudly here rather than at the first test.
       - name: Install Firefox
-        run: playwright install firefox --with-deps
+        run: python3 -m playwright install firefox
 
       # submits_real_form is excluded: those tests post through the live contact
-      # form, which reaches a real inbox. See pytest.ini.
+      # form, which reaches a real inbox. See pytest.ini. security_passive is
+      # deselected automatically by conftest.py and runs only in GitLab CI.
       - name: Run tests
         env:
           HEADLESS: '1'
-        run: pytest -v -m "not submits_real_form"
+          # Firefox refuses to run as root when HOME belongs to another user,
+          # and Actions points HOME at /github/home inside containers.
+          HOME: /root
+        run: python3 -m pytest -v -m "not submits_real_form"
 
       - name: Upload failure artifacts
         if: failure()

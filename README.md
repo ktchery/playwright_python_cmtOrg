@@ -50,7 +50,7 @@ HEADLESS=1 pytest         # unattended (~50 s)
 HEADLESS=1 SLOW_MO=300 pytest    # headless, with pacing between actions
 
 # What CI runs: everything except the tests that post to the real contact form
-HEADLESS=1 pytest -m "not submits_real_form"    # 82 tests, ~50 s
+HEADLESS=1 pytest -m "not submits_real_form"    # 83 tests, ~50 s
 
 # Mobile: run the same suite against an emulated device
 DEVICE="iPhone 13" HEADLESS=1 pytest -m "not submits_real_form"
@@ -206,11 +206,11 @@ Notifications → Actions → "failed workflows only"); no mail service or secre
 ### The test job
 
 Both systems deselect `submits_real_form` (those tests post through the live contact form,
-which reaches a real inbox) and run 82 tests headless on Firefox: 8 browser tests, 42 API
-tests, 8 healing-guard unit tests, 10 MCP-server unit tests and 14 AI-review unit tests.
-GitLab runs in `mcr.microsoft.com/playwright/python:v1.39.0-jammy`, the image matching the
-pinned Playwright version, and publishes `report.xml` so results show in the merge request
-and pipeline UI. On failure both upload the trace, videos and screenshots (GitLab keeps
+which reaches a real inbox) and run 83 tests headless on Firefox: 8 browser tests, 42 API
+tests, 8 healing-guard unit tests, 10 MCP-server unit tests and 15 AI-review unit tests.
+Both run inside `mcr.microsoft.com/playwright/python:v1.39.0-jammy`, the image matching the
+pinned Playwright version, so neither depends on the CI host's Ubuntu release. GitLab also
+publishes `report.xml` so results show in the merge request and pipeline UI. On failure both upload the trace, videos and screenshots (GitLab keeps
 them for 14 days).
 
 ### `ai_qa_review`: advisory and proposal-only
