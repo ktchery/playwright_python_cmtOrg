@@ -12,6 +12,9 @@ import os
 import pytest
 from playwright.sync_api import sync_playwright
 
+# The QA pipeline's own tests are not site tests. Run them with `pytest tools/qa_state`.
+collect_ignore = ["tools"]
+
 # Playwright's driver is a Node.js process, and Node rejects any response whose
 # headers exceed 16 KB with "Parse Error: Header overflow". Since late November
 # 2026 YouTube's embed page sends a 13.7 KB connection-allowlist-report-only
