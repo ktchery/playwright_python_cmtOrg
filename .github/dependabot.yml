@@ -1,0 +1,28 @@
+# Dependabot: scans requirements.txt and the GitHub Actions in .github/workflows for
+# outdated or vulnerable versions and opens an upgrade pull request for each.
+# Security fixes arrive as soon as an advisory is published; routine version bumps
+# are batched monthly so the PR list stays readable.
+#
+# Every Dependabot PR is a proposal, never an automatic merge. A person reviews it.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # playwright is pinned to match the container tag in tests.yml and .gitlab-ci.yml
+      # (mcr.microsoft.com/playwright/python:v1.39.0-jammy). Bumping the package alone
+      # would leave the browser and the library on different versions, so the two move
+      # together, by hand, in one change.
+      - dependency-name: "playwright"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
