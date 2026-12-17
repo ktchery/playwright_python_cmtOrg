@@ -30,7 +30,7 @@ jobs:
     container: mcr.microsoft.com/playwright/python:v1.39.0-jammy
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install dependencies
         run: python3 -m pip install -r requirements.txt
