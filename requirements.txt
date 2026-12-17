@@ -1,4 +1,4 @@
-certifi==2023.11.17
+certifi==2026.11.20
 charset-normalizer==3.3.2
 Faker==20.1.0
 greenlet==3.0.0
